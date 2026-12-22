@@ -20,6 +20,8 @@
   --font:'Aptos','Segoe UI',system-ui,-apple-system,sans-serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+/* iOS löst Klicks auf Nicht-Buttons bei Event-Delegation nur mit cursor:pointer sicher aus */
+[data-act]{cursor:pointer}
 [hidden]{display:none !important;}
 html{touch-action:manipulation;-webkit-text-size-adjust:100%;background:var(--bg)}
 body{margin:0;font-family:var(--font);font-size:17px;line-height:1.4;color:var(--text);background:var(--bg);
@@ -113,6 +115,16 @@ main{padding:12px 14px 28px;max-width:720px;margin:0 auto;transition:opacity .15
 .entry.done .et{color:var(--muted);text-decoration:line-through}
 .entry .et{flex:1;min-width:0}
 .entry .x{border:0;background:var(--red-l);color:var(--red);width:34px;height:34px;border-radius:8px;font-size:20px;flex:0 0 34px}
+button.ghead{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;text-align:left;padding:10px 0 6px;margin:8px 0 0;min-height:44px;font-size:15px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.ghead .gt{flex:1;min-width:0}
+.ghead small{text-transform:none;letter-spacing:0;font-weight:650}
+.ghead .tri{font-size:20px;line-height:1;width:14px;text-align:center}
+.gheadrow{display:flex;align-items:center;gap:6px}
+.gheadrow .ghead{flex:1;width:auto;min-width:0}
+.mv{border:1px solid var(--border);background:var(--surface);color:var(--green-d);width:36px;height:40px;border-radius:8px;font-size:18px;flex:0 0 36px;padding:0}
+.mv[disabled]{opacity:.3}
+.entry.edit{gap:6px;padding:8px}
+.entry .pen{color:var(--muted);font-size:14px}
 .addrow{display:flex;gap:6px;margin:6px 0 12px}
 .addrow input{flex:1;min-width:0;padding:10px;border:1px solid var(--border);border-radius:10px;background:#fff}
 .addrow select{width:34%;padding:10px 6px;border:1px solid var(--border);border-radius:10px;background:#fff}
@@ -172,7 +184,8 @@ table.t th{color:var(--muted);font-weight:600}
 .dialog{background:var(--surface);border-radius:16px;padding:18px;max-width:380px;width:100%;max-height:100%;overflow:auto}
 .dialog .btns{justify-content:flex-end}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--tabbar-h,72px) + 14px);z-index:80;background:var(--text);color:#fff;
-  padding:10px 16px;border-radius:12px;font-size:15px;max-width:90%;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+  padding:10px 16px;border-radius:12px;font-size:15px;max-width:90%;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;align-items:center;gap:12px}
+.toast button{border:0;background:none;color:#CDE6C4;font-size:15px;font-weight:700;padding:6px 2px;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -219,6 +232,8 @@ const pad = n => String(n).padStart(2, '0');
 function todayStr() { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
 function dUTC(s) { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); }
 function daysBetween(a, b) { return Math.round((dUTC(b) - dUTC(a)) / 864e5); }
+function addDays(s, n) { const d = new Date(dUTC(s) + n * 864e5); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
+function localDay(iso) { const d = new Date(iso); return isNaN(d) ? '' : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
 function fmtDate(s) { if (!s) return ''; const [y, m, d] = s.slice(0, 10).split('-'); return d + '.' + m + '.' + y; }
 function fmtRange(a, b) {
   if (!a) return '';
@@ -228,38 +243,72 @@ function fmtRange(a, b) {
 }
 function num(v) { if (v == null || v === '') return 0; const n = parseFloat(String(v).replace(/['’\s]/g, '').replace(',', '.')); return isFinite(n) ? n : 0; }
 function numOrNull(v) { if (v == null || String(v).trim() === '') return null; const n = parseFloat(String(v).replace(/['’\s]/g, '').replace(',', '.')); return isFinite(n) ? n : null; }
+/* Betrag lesen: null = leer, NaN = ungültig oder nicht eindeutig. «1'234.50», «1.234,50», «40.–» sind erlaubt. */
+function parseAmount(v) {
+  let s = String(v == null ? '' : v).replace(/^\s*(CHF|Fr\.?)/i, '').replace(/['’\s]/g, '').replace(/[.,][-–—]+$/, '');
+  if (!s) return null;
+  if (!/^[\d.,]+$/.test(s)) return NaN;
+  const dot = s.lastIndexOf('.'), com = s.lastIndexOf(',');
+  if (dot >= 0 && com >= 0) {
+    const dec = dot > com ? '.' : ',', tho = dec === '.' ? ',' : '.';
+    if (!new RegExp('^\\d{1,3}(\\' + tho + '\\d{3})+\\' + dec + '\\d{0,2}$').test(s)) return NaN;
+    s = s.split(tho).join('').replace(dec, '.');
+  } else if (/^\d{1,3}([.,]\d{3}){2,}$/.test(s)) s = s.replace(/[.,]/g, '');
+  else s = s.replace(',', '.');
+  return /^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(s) ? parseFloat(s) : NaN;
+}
 const fmtNum = (n, d = 2) => Number(n || 0).toLocaleString('de-CH', { minimumFractionDigits: d, maximumFractionDigits: d });
 const fmtCHF = (n, d = 2) => 'CHF ' + fmtNum(n, d);
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 
 /* ===== Speicher (IndexedDB) – Name und Keys nie ändern ===== */
 const IDB_NAME = 'campingbuch-db';
-const idbPromise = new Promise((resolve, reject) => {
-  const req = indexedDB.open(IDB_NAME, 1);
-  req.onupgradeneeded = () => {
-    const db = req.result;
-    if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
-    if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos');
-  };
-  req.onsuccess = () => resolve(req.result);
-  req.onerror = () => reject(req.error);
-});
-function idbReq(store, mode, fn) {
-  return idbPromise.then(db => new Promise((res, rej) => {
-    const r = fn(db.transaction(store, mode).objectStore(store));
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-  }));
+let dbConn = null;
+function openDB() {
+  if (!dbConn) {
+    dbConn = new Promise((resolve, reject) => {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+        if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos');
+      };
+      req.onsuccess = () => { const db = req.result; db.onclose = () => { dbConn = null; }; db.onversionchange = () => { db.close(); dbConn = null; }; resolve(db); };
+      req.onerror = () => reject(req.error);
+    });
+    dbConn.catch(() => { dbConn = null; });
+  }
+  return dbConn;
 }
+/* Erst nach «complete» gilt etwas als gespeichert. iOS kann die Verbindung im Hintergrund verlieren: einmal neu verbinden. */
+async function idbTx(stores, mode, fn) {
+  const run = async () => {
+    const db = await openDB();
+    return new Promise((res, rej) => {
+      const tx = db.transaction(stores, mode); let r;
+      tx.oncomplete = () => res(r ? r.result : undefined);
+      tx.onabort = tx.onerror = () => rej(tx.error || new Error('Transaktion abgebrochen'));
+      try { r = fn(tx); } catch (e) { try { tx.abort(); } catch (x) { } rej(e); }
+    });
+  };
+  try { return await run(); }
+  catch (e) { if (e && e.name === 'QuotaExceededError') throw e; dbConn = null; return run(); }
+}
+const idbReq = (store, mode, fn) => idbTx(store, mode, tx => fn(tx.objectStore(store)));
 const Storage = {
-  async get(key) { try { const v = await idbReq('kv', 'readonly', s => s.get(key)); return v === undefined ? null : v; } catch (e) { console.error('Storage get', e); return null; } },
-  async set(key, value) { try { await idbReq('kv', 'readwrite', s => s.put(value, key)); return true; } catch (e) { console.error('Storage set', e); toast('Speichern fehlgeschlagen'); return false; } }
+  /* Lesefehler werden weitergegeben: «nicht lesbar» darf nie wie «leer» behandelt werden. */
+  async get(key) { const v = await idbReq('kv', 'readonly', s => s.get(key)); return v === undefined ? null : v; },
+  async set(key, value) {
+    if (!dataLoaded) { console.warn('Nicht gespeichert: Daten nicht geladen'); return false; }
+    try { await idbReq('kv', 'readwrite', s => s.put(value, key)); return true; } catch (e) { console.error('Storage set', e); toast('Speichern fehlgeschlagen'); return false; }
+  }
 };
 const Photos = {
   get: k => idbReq('photos', 'readonly', s => s.get(k)).then(v => v || null).catch(() => null),
+  read: k => idbReq('photos', 'readonly', s => s.get(k)),
   set: (k, v) => idbReq('photos', 'readwrite', s => s.put(v, k)),
-  del: k => idbReq('photos', 'readwrite', s => s.delete(k)).catch(() => {}),
-  keys: () => idbReq('photos', 'readonly', s => s.getAllKeys()).catch(() => []),
-  clear: () => idbReq('photos', 'readwrite', s => s.clear())
+  del: k => idbReq('photos', 'readwrite', s => s.delete(k)),
+  keys: () => idbReq('photos', 'readonly', s => s.getAllKeys())
 };
 
 /* ===== Stammdaten ===== */
@@ -271,19 +320,19 @@ const COST_CATS = [['platz', 'Platz'], ['treibstoff', 'Benzin/Diesel'], ['essen'
 const SITE_STATUS = { besucht: 'besucht', willhin: 'will hin', nie: 'nie wieder' };
 const DEFAULT_LOCATIONS = ['Wohnwagen', 'Keller', 'Garage', 'Estrich', 'Schopf'];
 
-function createSettings() { return { defaultMode: 'wohnwagen', categories: DEFAULT_CATS.slice(), lastBackup: null, firstUse: new Date().toISOString() }; }
+function createSettings() { return { defaultMode: 'wohnwagen', categories: DEFAULT_CATS.slice(), lastBackup: null, hideDone: false, firstUse: new Date().toISOString() }; }
 function createItem() { return { id: uid(), name: '', category: 'Sonstiges', mode: 'beide', qty: 1, location: '', condition: 'ok', note: '', updated: '' }; }
 function createEntry() { return { id: uid(), text: '', group: 'Sonstiges', itemId: null, qty: 1, checked: false }; }
 function createTemplate() { return { id: uid(), name: '', mode: 'wohnwagen', entries: [] }; }
 function createList() { return { id: uid(), name: '', mode: 'wohnwagen', tripId: null, entries: [], created: new Date().toISOString() }; }
-function createTrip() { return { id: uid(), title: '', from: '', to: '', mode: 'wohnwagen', persons: 2, siteIds: [], costs: {}, notes: '', feedback: '', feedbackDone: [] }; }
+function createTrip() { return { id: uid(), title: '', from: '', to: '', mode: 'wohnwagen', persons: 2, siteIds: [], costs: {}, notes: '', feedback: '', feedbackDone: [], sitesAsked: [] }; }
 function createSite() { return { id: uid(), name: '', place: '', country: '', lat: null, lon: null, price: null, currency: 'CHF', priceNote: '', rating: 0, status: 'willhin', notes: '' }; }
-const normEntries = arr => (Array.isArray(arr) ? arr : []).filter(e => e && e.text).map(e => Object.assign(createEntry(), e));
+const normEntries = arr => (Array.isArray(arr) ? arr : []).filter(e => e && e.text).map(e => { const n = Object.assign(createEntry(), e); if (!/^[\w-]{1,64}$/.test(n.id)) n.id = uid(); n.text = String(n.text); n.group = String(n.group || 'Sonstiges'); n.qty = Math.max(1, Math.round(num(n.qty)) || 1); return n; });
 const NORMALIZE = {
   items: o => Object.assign(createItem(), o),
   templates: o => { const t = Object.assign(createTemplate(), o); t.entries = normEntries(t.entries); return t; },
   lists: o => { const l = Object.assign(createList(), o); l.entries = normEntries(l.entries); return l; },
-  trips: o => { const t = Object.assign(createTrip(), o); t.costs = Object.assign({}, t.costs); t.siteIds = Array.isArray(t.siteIds) ? t.siteIds : []; t.feedbackDone = Array.isArray(t.feedbackDone) ? t.feedbackDone : []; return t; },
+  trips: o => { const t = Object.assign(createTrip(), o); t.costs = Object.assign({}, t.costs); t.siteIds = Array.isArray(t.siteIds) ? t.siteIds : []; t.feedbackDone = Array.isArray(t.feedbackDone) ? t.feedbackDone : []; t.sitesAsked = Array.isArray(t.sitesAsked) ? t.sitesAsked : []; return t; },
   sites: o => Object.assign(createSite(), o)
 };
 
@@ -340,23 +389,31 @@ function seedTemplates() {
 /* ===== Zustand ===== */
 const S = { settings: createSettings(), items: [], templates: [], lists: [], trips: [], sites: [] };
 const DATA_KEYS = ['settings', 'items', 'templates', 'lists', 'trips', 'sites'];
+let dataLoaded = false, dataRev = 0;
 async function loadAll() {
-  const st = await Storage.get('settings');
-  if (!st) {
-    S.settings = createSettings(); S.templates = seedTemplates();
-    await Storage.set('settings', S.settings); await Storage.set('templates', S.templates);
-  } else {
-    S.settings = Object.assign(createSettings(), st);
-    if (!Array.isArray(S.settings.categories) || !S.settings.categories.length) S.settings.categories = DEFAULT_CATS.slice();
-    S.templates = ((await Storage.get('templates')) || []).map(NORMALIZE.templates);
-  }
-  for (const k of ['items', 'lists', 'trips', 'sites']) S[k] = ((await Storage.get(k)) || []).map(NORMALIZE[k]);
+  const raw = {};
+  for (const k of DATA_KEYS) raw[k] = await Storage.get(k);
+  const firstStart = DATA_KEYS.every(k => raw[k] === null);
+  const next = { settings: Object.assign(createSettings(), raw.settings || {}) };
+  if (!Array.isArray(next.settings.categories) || !next.settings.categories.length) next.settings.categories = DEFAULT_CATS.slice();
+  for (const k of DATA_KEYS) if (k !== 'settings') next[k] = (raw[k] || []).map(NORMALIZE[k]);
+  if (firstStart) next.templates = seedTemplates();
+  Object.assign(S, next); dataLoaded = true;
+  if (firstStart || !raw.settings) await persist('settings', 'templates');
 }
-function persist(...keys) { keys.forEach(k => Storage.set(k, S[k])); backupFile = null; }
+/* Liefert true, wenn alles sicher gespeichert ist. */
+async function persist(...keys) { dataRev++; backupFile = null; return (await Promise.all(keys.map(k => Storage.set(k, S[k])))).every(Boolean); }
 const byId = (k, id) => S[k].find(o => o.id === id);
 
 /* ===== Hilfen ===== */
 function nights(t) { return t.from && t.to ? Math.max(0, daysBetween(t.from, t.to)) : 0; }
+/* Statistik: laufende Reisen zählen nur die Nächte bis heute. */
+function nightsSoFar(t) { const td = todayStr(); return !t.from || t.from > td ? 0 : t.to > td ? daysBetween(t.from, td) : nights(t); }
+/* Kosten pro Nacht nur aus beendeten Reisen mit Kosten; null = keine Grundlage. */
+function costPerNight(trips) {
+  const a = trips.filter(x => (x.to || x.from) <= todayStr() && tripCost(x) > 0 && nights(x) > 0), n = a.reduce((s, x) => s + nights(x), 0);
+  return n ? a.reduce((s, x) => s + tripCost(x), 0) / n : null;
+}
 function tripCost(t) { return COST_CATS.reduce((s, [k]) => s + num(t.costs[k]), 0); }
 function prog(l) { const total = l.entries.length, done = l.entries.filter(e => e.checked).length; return { total, done, pct: total ? Math.round(done * 100 / total) : 0 }; }
 function modeBadge(m) { return `<span class="badge ${m === 'wohnwagen' ? 'ww' : m === 'zelt' ? 'zelt' : 'beide'}">${esc(ITEM_MODES[m] || m)}</span>`; }
@@ -388,8 +445,13 @@ function sitePrice(s) {
 }
 
 /* ===== Meldungen ===== */
-let toastTimer = null;
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2600); }
+let toastTimer = null, toastFn = null;
+function toast(msg, action) {
+  const t = $('toast'); t.textContent = ''; const s = document.createElement('span'); s.textContent = msg; t.appendChild(s);
+  toastFn = action ? action.fn : null;
+  if (action) { const b = document.createElement('button'); b.type = 'button'; b.dataset.act = 'toastAct'; b.textContent = action.label; t.appendChild(b); }
+  t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; toastFn = null; }, action ? 6000 : 2600);
+}
 let dialogButtons = [];
 function dialog(text, buttons) {
   dialogButtons = buttons;
@@ -458,6 +520,7 @@ function back() { const p = ui.stack.pop(); ui.editEntries = false; render(); wi
 function setTab(t) { ui.tab = t; ui.stack = []; ui.editEntries = false; render(); window.scrollTo(0, 0); }
 
 function render() {
+  if (!dataLoaded) return renderLoadError();
   const top = ui.stack[ui.stack.length - 1];
   let r;
   if (top) { r = DETAIL[top.type](top.id); if (!r) { ui.stack.pop(); return render(); } }
@@ -469,6 +532,16 @@ function render() {
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   hydratePhotos(m);
   measureBars();
+}
+function renderLoadError() {
+  $('fab').hidden = true; $('btnBack').hidden = true;
+  $('main').innerHTML = `<div class="card warn"><b>Daten konnten nicht gelesen werden</b><p>Es wurde nichts verändert oder überschrieben. Versuche es nochmals oder schliesse die App vollständig und öffne sie neu.</p><button class="btn primary" data-act="retryLoad">Erneut versuchen</button></div>`;
+}
+/* Neu zeichnen, ohne einen angefangenen «Eigenen Punkt» zu verlieren. */
+function renderEntries() {
+  const t = $('newEntryText'), g = $('newEntryGroup'), tv = t && t.value, gv = g && g.value;
+  render();
+  if (tv && $('newEntryText')) { $('newEntryText').value = tv; if ([...$('newEntryGroup').options].some(o => o.value === gv)) $('newEntryGroup').value = gv; }
 }
 function updateResults() { const el = $('results'); if (el && RESULTS[ui.tab]) { el.innerHTML = RESULTS[ui.tab](); hydratePhotos(el); } }
 function chipsHTML(key, opts) {
@@ -482,18 +555,43 @@ function nextTrip() {
   const t = todayStr();
   return S.trips.filter(x => x.from && (x.to || x.from) >= t).sort((a, b) => a.from.localeCompare(b.from))[0] || null;
 }
+/* Grund für die Erinnerung oder null: nach jeder beendeten Reise, sonst nach 180 Tagen. */
 function backupDue() {
-  const hasData = S.items.length || S.trips.length || S.sites.length || S.lists.length;
-  if (!hasData) return false;
-  const ref = S.settings.lastBackup || S.settings.firstUse;
-  return !ref || (Date.now() - new Date(ref).getTime()) / 864e5 > 180;
+  if (!(S.items.length || S.trips.length || S.sites.length || S.lists.length)) return null;
+  const ref = S.settings.lastBackup || S.settings.firstUse, day = ref ? localDay(ref) : '';
+  const ended = S.trips.filter(x => x.to && x.to < todayStr() && x.to > day).sort((a, b) => b.to.localeCompare(a.to))[0];
+  if (ended) return `Die Reise «${ended.title}» ist zu Ende und noch nicht gesichert.`;
+  return !day || daysBetween(day, todayStr()) > 180 ? 'Die letzte Sicherung ist zu lange her.' : null;
+}
+/* Plätze mit «will hin», die auf einer beendeten Reise verknüpft waren und noch nicht beantwortet sind. */
+function pendingVisits() {
+  const t = todayStr();
+  return S.sites.filter(s => s.status === 'willhin').map(s => ({ site: s, trip: siteVisits(s.id).find(x => (x.to || x.from) < t && !x.sitesAsked.includes(s.id)) })).filter(x => x.trip);
+}
+function answerVisit(id, yes) {
+  const s = byId('sites', id); if (!s) return;
+  if (yes) { s.status = 'besucht'; persist('sites'); toast('«' + s.name + '» ist jetzt «besucht»'); }
+  else { const t = todayStr(); siteVisits(id).forEach(x => { if ((x.to || x.from) < t && !x.sitesAsked.includes(id)) x.sitesAsked.push(id); }); persist('trips'); }
+  render();
+}
+function repairsHTML() {
+  const bad = S.items.filter(i => i.condition !== 'ok').sort((a, b) => a.condition.localeCompare(b.condition) || a.name.localeCompare(b.name, 'de'));
+  if (!bad.length) return '';
+  const cnt = c => bad.filter(i => i.condition === c).length;
+  return `<div class="card"><h2>Zu reparieren / zu ersetzen</h2>${bad.slice(0, 5).map(i => `<div class="kv" data-act="editItem" data-id="${i.id}"><span style="color:var(--text)">${esc(i.name)}<br><small>${esc(i.location || 'kein Standort')}</small></span><span><span class="badge ${i.condition === 'reparieren' ? 'rep' : 'ers'}">${esc(CONDS[i.condition])}</span></span></div>`).join('')}
+    <div class="btns">${['reparieren', 'ersetzen'].filter(cnt).map(c => `<button class="btn small" data-act="showCond" data-v="${c}">${cnt(c)} zu ${c}</button>`).join('')}</div></div>`;
 }
 function viewHome() {
   let h = '';
-  if (backupDue()) {
-    h += `<div class="card warn"><b>Sicherung fällig</b><p>${S.settings.lastBackup ? 'Letzte Sicherung am ' + fmtDate(S.settings.lastBackup) + '.' : 'Noch keine Sicherung erstellt.'} Die Daten liegen nur auf diesem iPhone.</p>
+  const due = backupDue();
+  if (due) {
+    h += `<div class="card warn"><b>Sicherung fällig</b><p>${esc(due)} ${S.settings.lastBackup ? 'Letzte Sicherung am ' + fmtDate(localDay(S.settings.lastBackup)) + '.' : 'Noch keine Sicherung erstellt.'} Die Daten liegen nur auf diesem iPhone.</p>
       <button class="btn primary" data-act="openSettings">Jetzt sichern</button></div>`;
   }
+  pendingVisits().slice(0, 3).forEach(({ site, trip }) => {
+    h += `<div class="card"><b>Warst du auf «${esc(site.name)}»?</b><p class="muted">Der Platz steht auf «will hin» und gehört zur Reise «${esc(trip.title)}».</p>
+      <div class="btns"><button class="btn primary small" data-act="visitYes" data-id="${site.id}">Ja, besucht</button><button class="btn small" data-act="visitNo" data-id="${site.id}">Nein</button></div></div>`;
+  });
   const nt = nextTrip();
   if (nt) {
     const d = daysBetween(todayStr(), nt.from);
@@ -511,7 +609,7 @@ function viewHome() {
   } else {
     h += `<div class="card"><b>Keine geplante Reise</b><p class="muted">Plane die nächste Reise, dann erscheinen hier Countdown und Checkliste.</p><button class="btn primary" data-act="newTrip">Reise planen</button></div>`;
   }
-  h += statsHTML();
+  h += repairsHTML() + statsHTML();
   return { title: 'Übersicht', html: h };
 }
 
@@ -555,23 +653,23 @@ function statsHTML() {
   const done = S.trips.filter(x => x.from && x.from <= t);
   if (!done.length) return `<h3>Statistik</h3>` + emptyHTML('Noch keine Reisen', 'Sobald die erste Reise begonnen hat, erscheinen hier Auswertungen.') + bestSitesHTML();
   const years = {};
-  done.forEach(x => { const y = x.from.slice(0, 4); const o = years[y] || (years[y] = { n: 0, nights: 0, cost: 0 }); o.n++; o.nights += nights(x); o.cost += tripCost(x); });
+  done.forEach(x => { const y = x.from.slice(0, 4); const o = years[y] || (years[y] = { n: 0, nights: 0, cost: 0, trips: [] }); o.n++; o.trips.push(x); o.nights += nightsSoFar(x); o.cost += tripCost(x); });
   const ys = Object.keys(years).sort().slice(-6);
-  const totN = done.reduce((s, x) => s + nights(x), 0), totC = done.reduce((s, x) => s + tripCost(x), 0);
-  const costNights = done.filter(x => tripCost(x) > 0).reduce((s, x) => s + nights(x), 0);
-  const perNight = costNights ? totC / costNights : 0;
+  const totN = done.reduce((s, x) => s + nightsSoFar(x), 0), totC = done.reduce((s, x) => s + tripCost(x), 0);
+  const perNight = costPerNight(done);
   let h = `<h3>Statistik</h3><div class="kpis">
     <div class="kpi"><b>${done.length}</b><span>Reisen</span></div><div class="kpi"><b>${totN}</b><span>Nächte</span></div>
-    <div class="kpi"><b>${esc(fmtCHF(totC, 0))}</b><span>Kosten total</span></div><div class="kpi"><b>${esc(fmtCHF(perNight, 0))}</b><span>Ø Kosten pro Nacht</span></div></div>`;
+    <div class="kpi"><b>${esc(fmtCHF(totC, 0))}</b><span>Kosten total</span></div><div class="kpi"><b>${perNight == null ? '–' : esc(fmtCHF(perNight, 0))}</b><span>Ø Kosten pro Nacht</span></div></div>`;
   h += `<div class="card"><h2>Reisen und Nächte pro Jahr</h2>${barChart(ys.map(y => ({ l: y, v: years[y].nights, sub: plural(years[y].n, 'Reise', 'Reisen') })), { color: '#3C6E47', fmt: v => v + ' N.', label: 'Nächte pro Jahr', sub: true })}<p class="hint">Balken = Nächte, darunter Anzahl Reisen.</p></div>`;
   h += `<div class="card"><h2>Kosten pro Jahr</h2>${barChart(ys.map(y => ({ l: y, v: Math.round(years[y].cost) })), { color: '#8A5A36', fmt: v => fmtNum(v, 0), label: 'Kosten pro Jahr in CHF' })}
     <table class="t" style="margin-top:8px"><tr><th>Jahr</th><th>Reisen</th><th>Nächte</th><th>CHF</th><th>CHF/Nacht</th></tr>
-    ${ys.slice().reverse().map(y => { const o = years[y]; return `<tr><td>${y}</td><td>${o.n}</td><td>${o.nights}</td><td>${fmtNum(o.cost, 0)}</td><td>${o.nights ? fmtNum(o.cost / o.nights, 0) : '–'}</td></tr>`; }).join('')}</table></div>`;
-  const md = { wohnwagen: { n: 0, nights: 0, cost: 0 }, zelt: { n: 0, nights: 0, cost: 0 } };
-  done.forEach(x => { const o = md[x.mode] || md.wohnwagen; o.n++; o.nights += nights(x); o.cost += tripCost(x); });
+    ${ys.slice().reverse().map(y => { const o = years[y], pn = costPerNight(o.trips); return `<tr><td>${y}</td><td>${o.n}</td><td>${o.nights}</td><td>${fmtNum(o.cost, 0)}</td><td>${pn == null ? '–' : fmtNum(pn, 0)}</td></tr>`; }).join('')}</table><p class="hint">Kosten pro Nacht: nur beendete Reisen mit erfassten Kosten. Laufende Reisen zählen die Nächte bis heute.</p></div>`;
+  const md = { wohnwagen: { n: 0, nights: 0, trips: [] }, zelt: { n: 0, nights: 0, trips: [] } };
+  done.forEach(x => { const o = md[x.mode] || md.wohnwagen; o.n++; o.nights += nightsSoFar(x); o.trips.push(x); });
+  const pnTxt = m => { const v = costPerNight(md[m].trips); return v == null ? '' : esc(fmtCHF(v, 0)) + ' pro Nacht'; };
   h += `<div class="card"><h2>Wohnwagen vs. Zelt</h2><div style="display:flex;gap:14px;align-items:center">${donut([{ v: md.wohnwagen.nights, c: '#8A5A36' }, { v: md.zelt.nights, c: '#3C6E47' }])}
-    <div style="flex:1;font-size:15px"><p><i style="display:inline-block;width:12px;height:12px;border-radius:3px;background:#8A5A36"></i> <b>Wohnwagen</b><br>${plural(md.wohnwagen.n, 'Reise', 'Reisen')}, ${plural(md.wohnwagen.nights, 'Nacht', 'Nächte')}<br><small>${md.wohnwagen.nights ? esc(fmtCHF(md.wohnwagen.cost / md.wohnwagen.nights, 0)) + ' pro Nacht' : ''}</small></p>
-    <p><i style="display:inline-block;width:12px;height:12px;border-radius:3px;background:#3C6E47"></i> <b>Zelt</b><br>${plural(md.zelt.n, 'Reise', 'Reisen')}, ${plural(md.zelt.nights, 'Nacht', 'Nächte')}<br><small>${md.zelt.nights ? esc(fmtCHF(md.zelt.cost / md.zelt.nights, 0)) + ' pro Nacht' : ''}</small></p></div></div><p class="hint">Kreis = Anteil Nächte.</p></div>`;
+    <div style="flex:1;font-size:15px"><p><i style="display:inline-block;width:12px;height:12px;border-radius:3px;background:#8A5A36"></i> <b>Wohnwagen</b><br>${plural(md.wohnwagen.n, 'Reise', 'Reisen')}, ${plural(md.wohnwagen.nights, 'Nacht', 'Nächte')}<br><small>${pnTxt('wohnwagen')}</small></p>
+    <p><i style="display:inline-block;width:12px;height:12px;border-radius:3px;background:#3C6E47"></i> <b>Zelt</b><br>${plural(md.zelt.n, 'Reise', 'Reisen')}, ${plural(md.zelt.nights, 'Nacht', 'Nächte')}<br><small>${pnTxt('zelt')}</small></p></div></div><p class="hint">Kreis = Anteil Nächte.</p></div>`;
   if (totC > 0) h += `<div class="card"><h2>Kosten nach Kategorie</h2>${hbars(COST_CATS.map(([k, l]) => ({ l, v: done.reduce((s, x) => s + num(x.costs[k]), 0) })), '#B08A5A')}</div>`;
   return h + bestSitesHTML();
 }
@@ -624,7 +722,7 @@ function viewTrip(id) {
     const doneFb = t.feedbackDone.includes(line);
     return `<div class="fbline"><span>${esc(line)}</span>${doneFb ? '<small>✓ übernommen</small>' : `<button class="btn small" data-act="fbToList" data-i="${i}">In Checkliste</button>`}</div>`;
   }).join('') : '<p class="muted">Noch nichts erfasst. Unter «Bearbeiten» ein Punkt pro Zeile eintragen; danach lässt sich jeder Punkt mit einem Tipp in eine Vorlage oder Liste übernehmen.</p>') + `</div>`;
-  h += `<div class="btns"><button class="btn primary" data-act="editTrip" data-id="${t.id}">Bearbeiten</button><button class="btn" data-act="tripPdf" data-id="${t.id}">Als PDF teilen</button></div>`;
+  h += `<div class="btns"><button class="btn primary" data-act="editTrip" data-id="${t.id}">Bearbeiten</button><button class="btn" data-act="tripPdf" data-id="${t.id}">Als PDF teilen</button><button class="btn" data-act="copyTrip" data-id="${t.id}">Reise kopieren</button></div>`;
   return { title: t.title || 'Reise', html: h };
 }
 
@@ -696,15 +794,31 @@ function groupOptions(entries, sel) {
   const g = groupsOf(entries); S.settings.categories.forEach(c => { if (!g.includes(c)) g.push(c); });
   return g.map(x => `<option${x === sel ? ' selected' : ''}>${esc(x)}</option>`).join('') + '<option value="__new">Neue Gruppe …</option>';
 }
+const collapsed = new Set();
+const gKey = (hostId, g) => hostId + '|' + g;
+/* opts: id (Liste/Vorlage), check (abhaken), edit (sortieren/löschen), hide (Erledigte ausblenden) */
 function entriesHTML(entries, opts) {
   if (!entries.length) return emptyHTML('Noch keine Punkte', 'Unten einen eigenen Punkt hinzufügen.');
-  return groupsOf(entries).map(g => {
-    const es = entries.filter(e => e.group === g);
-    const dn = es.filter(e => e.checked).length;
-    return `<h3>${esc(g)}${opts.check ? ` <small style="text-transform:none;letter-spacing:0">${dn}/${es.length}</small>` : ''}</h3>` + es.map(e =>
-      `<div class="entry${opts.check && e.checked ? ' done' : ''}"${opts.check ? ` data-act="toggleEntry" data-id="${e.id}"` : ''}>${opts.check ? `<span class="cb">${CHECK_SVG}</span>` : ''}
-       <span class="et">${esc(e.text)}${e.qty > 1 ? ` <small>× ${e.qty}</small>` : ''}</span>${opts.del ? `<button class="x" data-act="delEntry" data-id="${e.id}" aria-label="Löschen">×</button>` : ''}</div>`).join('');
+  const groups = groupsOf(entries);
+  return groups.map((g, gi) => {
+    const es = entries.filter(e => e.group === g), dn = es.filter(e => e.checked).length;
+    const shut = collapsed.has(gKey(opts.id, g)), show = shut ? [] : opts.hide ? es.filter(e => !e.checked) : es;
+    const head = `<button class="ghead" data-act="toggleGroup" data-g="${esc(g)}" aria-expanded="${!shut}"><span class="tri">${shut ? '›' : '⌄'}</span><span class="gt">${esc(g)}</span><small>${opts.check ? `${dn}/${es.length}${dn === es.length ? ' ✓' : ''}` : es.length}</small></button>`;
+    const top = opts.edit ? `<div class="gheadrow">${head}<button class="mv" data-act="moveGroup" data-g="${esc(g)}" data-d="-1" aria-label="Gruppe nach oben"${gi ? '' : ' disabled'}>↑</button><button class="mv" data-act="moveGroup" data-g="${esc(g)}" data-d="1" aria-label="Gruppe nach unten"${gi < groups.length - 1 ? '' : ' disabled'}>↓</button></div>` : head;
+    return top + show.map((e, i) => {
+      const txt = `<span class="et">${esc(e.text)}${e.qty > 1 ? ` <small>× ${esc(e.qty)}</small>` : ''}</span>`;
+      if (opts.edit) return `<div class="entry edit" data-act="editEntry" data-id="${e.id}">${txt}<button class="mv" data-act="moveEntry" data-id="${e.id}" data-d="-1" aria-label="Nach oben"${i ? '' : ' disabled'}>↑</button><button class="mv" data-act="moveEntry" data-id="${e.id}" data-d="1" aria-label="Nach unten"${i < show.length - 1 ? '' : ' disabled'}>↓</button><button class="x" data-act="delEntry" data-id="${e.id}" aria-label="Löschen">×</button></div>`;
+      if (opts.check) return `<div class="entry${e.checked ? ' done' : ''}" role="checkbox" aria-checked="${!!e.checked}" tabindex="0" data-act="toggleEntry" data-id="${e.id}"><span class="cb">${CHECK_SVG}</span>${txt}</div>`;
+      return `<div class="entry" role="button" tabindex="0" data-act="editEntry" data-id="${e.id}">${txt}<span class="pen">ändern</span></div>`;
+    }).join('');
   }).join('');
+}
+function listToolsHTML(host, check) {
+  const gs = groupsOf(host.entries), allShut = gs.length > 0 && gs.every(g => collapsed.has(gKey(host.id, g)));
+  return `<div class="btns" style="margin:0 0 4px">${check && !ui.editEntries ? `<button class="chip${S.settings.hideDone ? ' on' : ''}" data-act="toggleHideDone" aria-pressed="${!!S.settings.hideDone}">Erledigte ausblenden</button>` : ''}
+    ${gs.length > 1 ? `<button class="chip" data-act="toggleAllGroups">${allShut ? 'Alle ausklappen' : 'Alle einklappen'}</button>` : ''}
+    <button class="chip${ui.editEntries ? ' on' : ''}" data-act="toggleEditEntries" aria-pressed="${ui.editEntries}">${ui.editEntries ? 'Bearbeiten beenden' : 'Punkte bearbeiten'}</button></div>
+    ${ui.editEntries ? '<p class="hint">Tippen = Text, Menge und Gruppe ändern. Pfeile = verschieben.</p>' : ''}`;
 }
 function addRowHTML(entries) {
   return `<div class="addrow"><input id="newEntryText" placeholder="Eigener Punkt" enterkeyhint="done" autocomplete="off"><select id="newEntryGroup">${groupOptions(entries, groupsOf(entries).slice(-1)[0] || 'Sonstiges')}</select><button class="btn primary" data-act="addEntry">+</button></div>`;
@@ -715,16 +829,16 @@ function viewList(id) {
   let h = `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><div class="big">${p.pct} %</div><div>${modeBadge(l.mode)}</div></div>
     <p class="muted">${p.done} von ${p.total} erledigt${trip ? ` · Reise: <a href="#" data-act="openTrip" data-id="${trip.id}">${esc(trip.title)}</a>` : ''}</p><div class="bar"><i style="width:${p.pct}%"></i></div>
     <div class="btns"><button class="btn small" data-act="listPng">Bild teilen</button><button class="btn small" data-act="listPdf">PDF teilen</button><button class="btn small" data-act="resetList">Zurücksetzen</button></div></div>`;
-  h += entriesHTML(l.entries, { check: true, del: ui.editEntries });
+  h += listToolsHTML(l, true) + entriesHTML(l.entries, { id: l.id, check: true, edit: ui.editEntries, hide: S.settings.hideDone && !ui.editEntries });
   h += `<h3>Punkt hinzufügen</h3>` + addRowHTML(l.entries);
-  h += `<div class="btns"><button class="btn" data-act="toggleEditEntries">${ui.editEntries ? 'Löschen beenden' : 'Punkte löschen'}</button><button class="btn" data-act="saveAsTemplate">Als Vorlage sichern</button><button class="btn primary" data-act="editList">Bearbeiten</button></div>`;
+  h += `<div class="btns"><button class="btn" data-act="saveAsTemplate">Als Vorlage sichern</button><button class="btn primary" data-act="editList">Bearbeiten</button></div>`;
   return { title: l.name || 'Checkliste', html: h };
 }
 function viewTemplate(id) {
   const t = byId('templates', id); if (!t) return null;
   let h = `<div class="card"><div style="display:flex;justify-content:space-between"><b>${plural(t.entries.length, 'Punkt', 'Punkte')}</b>${modeBadge(t.mode)}</div>
     <div class="btns"><button class="btn primary small" data-act="newList" data-tpl="${t.id}">Liste daraus erstellen</button></div></div>`;
-  h += entriesHTML(t.entries, { check: false, del: true });
+  h += listToolsHTML(t, false) + entriesHTML(t.entries, { id: t.id, check: false, edit: ui.editEntries });
   h += `<h3>Punkt hinzufügen</h3>` + addRowHTML(t.entries);
   h += `<div class="btns"><button class="btn primary" data-act="editTemplate">Bearbeiten</button></div>`;
   return { title: t.name || 'Vorlage', html: h };
@@ -775,13 +889,25 @@ function openForm(o) {
   openSheet('sheet');
   hydratePhotos($('sheetBody'));
   if (o.onOpen) o.onOpen();
+  form.snap = formState();
 }
+/* Zustand aller Eingaben, um ungesicherte Änderungen zu erkennen */
+function formState() { return [...$('sheetBody').querySelectorAll('input,select,textarea')].map(e => e.type === 'checkbox' ? e.value + e.checked : e.value).join('\u0001') + '|' + ((form.newSites || []).length); }
+const formDirty = () => !!(form && form.onSave && (form.photo !== undefined || formState() !== form.snap));
 function closeForm() { closeSheet('sheet'); form = null; }
+let saving = false;
 async function sheetSave() {
-  if (!form || !form.onSave) return;
-  const res = await form.onSave();
-  if (res === false) return;
-  closeForm(); render();
+  if (saving || !form || !form.onSave) return;
+  saving = true; $('sheetSave').disabled = true;
+  try { if ((await form.onSave()) !== false) { closeForm(); render(); } }
+  catch (e) { console.warn('Sichern', e); toast(e && e.userMsg || 'Sichern fehlgeschlagen. Die Eingaben sind noch da, bitte nochmals versuchen.'); }
+  finally { saving = false; $('sheetSave').disabled = false; }
+}
+function sheetCancel() {
+  if (saving) return;
+  const quit = () => { closeForm(); render(); };
+  if (!formDirty()) return quit();
+  dialog('Ungesicherte Änderungen verwerfen?', [{ label: 'Verwerfen', fn: quit }, { label: 'Weiter bearbeiten', primary: true }]);
 }
 const F = n => { const el = $('sheetBody').querySelector(`[name="${n}"]`); return el ? String(el.value).trim() : ''; };
 const fld = (label, inner, hint) => `<div class="field"><label>${esc(label)}</label>${inner}${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
@@ -794,8 +920,9 @@ const photoField = key => `<div class="field"><label>Foto</label><div class="pho
 const delBtn = (act, label) => `<div class="sep"></div><button type="button" class="btn danger block" data-act="${act}">${esc(label)}</button>`;
 async function savePhoto(key) {
   if (!form || form.photo === undefined) return;
+  try { if (form.photo === null) await Photos.del(key); else await Photos.set(key, form.photo); }
+  catch (e) { throw Object.assign(new Error('Foto: ' + (e && e.name)), { userMsg: 'Das Foto konnte nicht gespeichert werden (Speicher voll?). «Entfernen» tippen, um ohne Foto zu sichern.' }); }
   dropPhotoURL(key);
-  if (form.photo === null) await Photos.del(key); else await Photos.set(key, form.photo);
 }
 const req = (v, msg) => { if (!v) { toast(msg); return false; } return true; };
 
@@ -817,7 +944,7 @@ function editItem(id) {
       if (!req(F('name'), 'Bitte einen Namen eingeben')) return false;
       Object.assign(it, { name: F('name'), category: F('category'), mode: F('mode'), qty: Math.max(1, Math.round(num(F('qty'))) || 1), location: F('location'), condition: F('condition'), note: F('note'), updated: new Date().toISOString() });
       if (!id) S.items.push(it);
-      persist('items'); toast('Gesichert');
+      persist('items').then(ok => { if (ok) toast('Gesichert'); });
     },
     id
   });
@@ -826,43 +953,65 @@ function editItem(id) {
 /* --- Reisen --- */
 function newTrip() { editTrip(null); }
 function siteChecks(selected) {
-  const arr = S.sites.slice().sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const arr = S.sites.concat((form && form.newSites) || []).sort((a, b) => a.name.localeCompare(b.name, 'de'));
   return `<div class="checks" id="siteChecks">${arr.map(s => `<label><input type="checkbox" value="${s.id}"${selected.includes(s.id) ? ' checked' : ''}> <span>${esc(s.name)} <small>${esc(s.place || '')}</small></span></label>`).join('') || '<label class="muted">Noch keine Plätze erfasst.</label>'}</div>`;
 }
-function editTrip(id) {
-  const t = id ? byId('trips', id) : Object.assign(createTrip(), { mode: S.settings.defaultMode, from: todayStr(), to: todayStr() });
+/* Kopie: neue Reise mit gleichen Angaben, ohne Datum, Kosten, Notizen und Foto; Checklisten ohne Haken */
+function copyTrip(id) {
+  const o = byId('trips', id); if (!o) return;
+  editTrip(null, { src: o, lists: S.lists.filter(l => l.tripId === id), dur: nights(o) });
+}
+function editTrip(id, copy) {
+  const t = id ? byId('trips', id) : copy ? Object.assign(createTrip(), { title: copy.src.title + ' (Kopie)', mode: copy.src.mode, persons: copy.src.persons, siteIds: copy.src.siteIds.slice() })
+    : Object.assign(createTrip(), { mode: S.settings.defaultMode, from: todayStr(), to: todayStr() });
   openForm({
-    title: id ? 'Reise bearbeiten' : 'Neue Reise',
+    title: id ? 'Reise bearbeiten' : copy ? 'Reise kopieren' : 'Neue Reise', newSites: [],
     body: fld('Titel', inp('title', t.title, 'autocomplete="off" placeholder="z. B. Sommerferien Tessin"'))
       + `<div class="two">${fld('Von', inp('from', t.from, 'type="date"'))}${fld('Bis', inp('to', t.to, 'type="date"'))}</div>`
+      + (copy ? `<p class="hint">Startdatum wählen, das Enddatum wird mit ${plural(copy.dur, 'Nacht', 'Nächten')} vorgeschlagen. Kosten, Notizen und Foto werden nicht kopiert.</p>` : '')
+      + (copy && copy.lists.length ? `<div class="checks" style="margin-bottom:14px"><label><input type="checkbox" id="copyLists" checked> ${plural(copy.lists.length, 'Checkliste', 'Checklisten')} mitkopieren (ohne Haken)</label></div>` : '')
       + `<div class="two">${fld('Art', segF('mode', Object.entries(MODES), t.mode))}${fld('Personen', inp('persons', t.persons, 'inputmode="numeric"'))}</div>`
       + fld('Besuchte Campingplätze', siteChecks(t.siteIds) + `<div class="addrow" style="margin-top:8px"><input id="newSiteName" placeholder="Neuer Platz (Name)" autocomplete="off"><button type="button" class="btn" data-act="addSiteInline">Hinzufügen</button></div>`)
-      + `<div class="lbl">Kosten in CHF</div><div class="card" style="padding:10px 12px 0">${COST_CATS.map(([k, l]) => fld(l, inp('cost_' + k, t.costs[k] ? fmtNum(num(t.costs[k])).replace(/’/g, '') : '', 'inputmode="decimal" placeholder="0.00"'))).join('')}</div>`
+      + `<div class="lbl">Kosten in CHF</div><div class="card" style="padding:10px 12px 0">${COST_CATS.map(([k, l]) => fld(l, inp('cost_' + k, t.costs[k] ? fmtNum(num(t.costs[k])).replace(/['’]/g, '') : '', 'inputmode="decimal" placeholder="0.00"'))).join('')}</div>`
       + fld('Notizen', area('notes', t.notes))
       + fld('Was hat gefehlt / war zu viel?', area('feedback', t.feedback, 'placeholder="Ein Punkt pro Zeile, z. B.&#10;Wäscheklammern fehlten&#10;Zu viele Pullover"'), 'Jeder Punkt lässt sich später in der Reise mit einem Tipp in eine Checkliste übernehmen.')
       + photoField(id ? 'trip:' + t.id : '')
       + (id ? delBtn('delTrip', 'Reise löschen') : ''),
+    onOpen: () => {
+      /* «Bis» folgt «Von», solange es nicht selbst gewählt wurde oder sonst davor läge */
+      const from = $('sheetBody').querySelector('[name=from]'), to = $('sheetBody').querySelector('[name=to]'); let own = id ? t.to : '';
+      to.addEventListener('change', () => { own = to.value; });
+      from.addEventListener('change', () => { if (from.value) to.value = own && own >= from.value ? own : addDays(from.value, copy ? copy.dur : 0); });
+    },
     onSave: async () => {
       if (!req(F('title'), 'Bitte einen Titel eingeben') || !req(F('from'), 'Bitte das Startdatum eingeben')) return false;
       let to = F('to') || F('from');
       if (to < F('from')) { toast('«Bis» liegt vor «Von»'); return false; }
-      const costs = {}; COST_CATS.forEach(([k]) => { const v = numOrNull(F('cost_' + k)); if (v != null) costs[k] = v; });
+      const costs = {}; for (const [k, l] of COST_CATS) {
+        const v = parseAmount(F('cost_' + k));
+        if (Number.isNaN(v)) { toast(`${l}: Betrag «${F('cost_' + k)}» bitte prüfen (z. B. 1234.50)`); return false; }
+        if (v != null) costs[k] = v;
+      }
+      await savePhoto('trip:' + t.id);
       Object.assign(t, { title: F('title'), from: F('from'), to, mode: F('mode'), persons: Math.max(0, Math.round(num(F('persons')))), costs, notes: F('notes'), feedback: $('sheetBody').querySelector('[name=feedback]').value.trim(),
         siteIds: [...$('sheetBody').querySelectorAll('#siteChecks input:checked')].map(c => c.value) });
+      form.newSites.forEach(s => { s.status = t.from <= todayStr() ? 'besucht' : 'willhin'; S.sites.push(s); });
       if (!id) S.trips.push(t);
-      await savePhoto('trip:' + t.id);
-      persist('trips', 'sites');
-      if (!id) { closeForm(); go('trip', t.id); return false; }
+      if (copy && $('copyLists') && $('copyLists').checked) {
+        copy.lists.forEach(o => S.lists.push(Object.assign(createList(), { name: o.name.includes(copy.src.title) ? o.name.split(copy.src.title).join(t.title) : o.name, mode: o.mode, tripId: t.id, entries: cloneEntries(o.entries) })));
+      }
+      await persist('trips', 'sites', 'lists');
+      if (!id) { closeForm(); if (copy) ui.stack.pop(); go('trip', t.id); return false; }
     },
     id
   });
 }
 function addSiteInline() {
   const el = $('newSiteName'); const name = el.value.trim(); if (!name) { toast('Namen eingeben'); return; }
-  const s = Object.assign(createSite(), { name, status: 'besucht' }); S.sites.push(s);
+  const s = Object.assign(createSite(), { name }); form.newSites.push(s);
   const checked = [...document.querySelectorAll('#siteChecks input:checked')].map(c => c.value).concat(s.id);
   $('siteChecks').outerHTML = siteChecks(checked); el.value = '';
-  toast('Platz angelegt – Details später unter «Plätze»');
+  toast('Wird mit der Reise gesichert – Details später unter «Plätze»');
 }
 
 /* --- Plätze --- */
@@ -885,11 +1034,12 @@ function editSite(id) {
       + (id ? delBtn('delSite', 'Platz löschen') : ''),
     onSave: async () => {
       if (!req(F('name'), 'Bitte einen Namen eingeben')) return false;
-      Object.assign(s, { name: F('name'), place: F('place'), country: F('country'), lat: numOrNull(F('lat')), lon: numOrNull(F('lon')), price: numOrNull(F('price')),
+      const price = parseAmount(F('price')); if (Number.isNaN(price)) { toast(`Preis «${F('price')}» bitte prüfen (z. B. 45.50)`); return false; }
+      await savePhoto('site:' + s.id);
+      Object.assign(s, { name: F('name'), place: F('place'), country: F('country'), lat: numOrNull(F('lat')), lon: numOrNull(F('lon')), price,
         currency: (F('currency') || 'CHF').toUpperCase(), priceNote: F('priceNote'), rating: Math.round(num(F('rating'))), status: F('status'), notes: $('sheetBody').querySelector('[name=notes]').value.trim() });
       if (!id) S.sites.push(s);
-      await savePhoto('site:' + s.id);
-      persist('sites');
+      await persist('sites');
       if (!id) { closeForm(); go('site', s.id); return false; }
     },
     id
@@ -995,6 +1145,43 @@ function editTemplate() {
     onSave: () => { if (!req(F('name'), 'Bitte einen Namen eingeben')) return false; Object.assign(t, { name: F('name'), mode: F('mode') }); persist('templates'); }
   });
 }
+function editEntry(eid) {
+  const host = currentEntryHost(), e = host && host.obj.entries.find(x => x.id === eid); if (!e) return;
+  const groups = [...new Set(groupsOf(host.obj.entries).concat(S.settings.categories))];
+  openForm({
+    title: 'Punkt bearbeiten',
+    body: fld('Text', inp('text', e.text, 'autocomplete="off"')) + fld('Menge', inp('qty', e.qty || 1, 'inputmode="numeric"'))
+      + fld('Gruppe', sel('group', groups.map(g => [g, g]), e.group)) + fld('oder neue Gruppe', inp('newGroup', '', 'autocomplete="off" placeholder="leer lassen = Auswahl oben"')),
+    onSave: () => {
+      if (!req(F('text'), 'Text eingeben')) return false;
+      e.text = F('text'); e.qty = Math.max(1, Math.round(num(F('qty'))) || 1);
+      const g = F('newGroup') || F('group');
+      if (g !== e.group) { host.obj.entries = host.obj.entries.filter(x => x !== e); e.group = g; insertEntry(host.obj.entries, e); }
+      persist(host.key);
+    }
+  });
+}
+function moveEntry(eid, d) {
+  const host = currentEntryHost(); if (!host) return; const a = host.obj.entries, i = a.findIndex(x => x.id === eid); if (i < 0) return;
+  let j = i + d; while (a[j] && a[j].group !== a[i].group) j += d;
+  if (!a[j]) return;
+  [a[i], a[j]] = [a[j], a[i]]; persist(host.key); renderEntries();
+}
+function moveGroup(g, d) {
+  const host = currentEntryHost(); if (!host) return; const gs = groupsOf(host.obj.entries), i = gs.indexOf(g), j = i + d; if (i < 0 || !gs[j]) return;
+  [gs[i], gs[j]] = [gs[j], gs[i]];
+  host.obj.entries = gs.flatMap(x => host.obj.entries.filter(e => e.group === x)); persist(host.key); renderEntries();
+}
+function delEntry(eid) {
+  const host = currentEntryHost(); if (!host) return; const i = host.obj.entries.findIndex(x => x.id === eid); if (i < 0) return;
+  const [e] = host.obj.entries.splice(i, 1); persist(host.key); renderEntries();
+  toast('«' + e.text + '» gelöscht', { label: 'Rückgängig', fn: () => { if (!byId(host.key, host.obj.id)) return; host.obj.entries.splice(i, 0, e); persist(host.key); renderEntries(); } });
+}
+function toggleEntry(eid) {
+  const host = currentEntryHost(), e = host && host.obj.entries.find(x => x.id === eid); if (!e) return;
+  e.checked = !e.checked; persist(host.key); renderEntries();
+  if (e.checked && S.settings.hideDone) toast('«' + e.text + '» erledigt', { label: 'Rückgängig', fn: () => { e.checked = false; persist(host.key); renderEntries(); } });
+}
 function fbToList(i) {
   const t = byId('trips', ui.stack[ui.stack.length - 1].id); const line = feedbackLines(t)[i]; if (line == null) return;
   if (!S.templates.length && !S.lists.length) { toast('Zuerst eine Vorlage oder Liste erstellen'); return; }
@@ -1018,6 +1205,10 @@ function fbToList(i) {
 }
 
 /* ===== Einstellungen, Kategorien, Backup ===== */
+/* Bittet das System, die Daten nicht automatisch zu löschen. */
+async function persistedState(ask) {
+  try { const s = navigator.storage; if (!s || !s.persisted) return null; return (await s.persisted()) || (ask && s.persist ? await s.persist() : false); } catch (e) { return null; }
+}
 let backupFile = null, appVersionTxt = '–';
 async function readVersion() {
   try { if ('caches' in window) { const k = (await caches.keys()).find(x => x.startsWith('campingbuch-')); if (k) appVersionTxt = k.replace('campingbuch-', ''); } } catch (e) { }
@@ -1030,27 +1221,31 @@ function settingsBody() {
     + `<div class="lbl">Kategorien der Ausrüstung</div><div class="card" style="padding:4px 12px">${S.settings.categories.map(c => `<div class="kv" style="align-items:center"><span style="color:var(--text)">${esc(c)}</span><span>
        <button class="btn small" data-act="catRename" data-c="${esc(c)}">Umbenennen</button>${c !== 'Sonstiges' ? ` <button class="btn small danger" data-act="catDel" data-c="${esc(c)}">×</button>` : ''}</span></div>`).join('')}
        <div style="padding:8px 0"><button class="btn small" data-act="catAdd">+ Kategorie</button></div></div>`
-    + `<div class="lbl">Datensicherung</div><div class="card"><p>Letzte Sicherung: <b>${lb ? esc(fmtDate(lb.slice(0, 10))) + ` (vor ${plural(age, 'Tag', 'Tagen')})` : 'noch nie'}</b></p>
-       <p class="hint">Die Daten liegen nur auf diesem Gerät. Das Backup (JSON, inkl. Fotos) über «Teilen» z. B. in «Dateien» sichern. Erinnerung erscheint nach 180 Tagen.</p>
+    + `<div class="lbl">Datensicherung</div><div class="card"><p>Letzte Sicherung: <b>${lb ? esc(fmtDate(localDay(lb))) + ` (vor ${plural(age, 'Tag', 'Tagen')})` : 'noch nie'}</b></p>
+       <p class="hint">Die Daten liegen nur auf diesem Gerät. Das Backup (JSON, inkl. Fotos) über «Teilen» z. B. in «Dateien» sichern. Erinnerung erscheint nach jeder beendeten Reise, sonst nach 180 Tagen.</p>
+       <p class="hint">Schutz vor automatischem Löschen: <b id="protTxt">…</b></p>
        <div class="btns"><button class="btn primary" id="btnExport" data-act="exportBackup" disabled>wird vorbereitet …</button><button class="btn" data-act="importBackup">Backup einlesen</button></div></div>`
     + `<div class="lbl">Hinweise</div><div class="card"><p class="hint">Safari-Tab und Homescreen-App haben getrennte Daten. Immer die Homescreen-App verwenden. Wird das Icon gelöscht, sind die Daten weg: vorher Backup.</p>
        <p class="hint">Updates erscheinen nach vollständigem Schliessen und Neuöffnen der App.</p><p>Version: <b id="verTxt">${esc(appVersionTxt)}</b></p></div>`;
 }
 function openSettings() {
-  openForm({ title: 'Einstellungen', body: settingsBody(), onSeg: (n, v) => { if (n === 'defaultMode') { S.settings.defaultMode = v; persist('settings'); } } });
+  openForm({ title: 'Einstellungen', body: settingsBody(), onSeg: (n, v) => { if (n === 'defaultMode') { S.settings.defaultMode = v; persist('settings'); refreshSettingsAsync(); } } });
   refreshSettingsAsync();
 }
 function refreshSettings() { if (form && form.title === 'Einstellungen') { $('sheetBody').innerHTML = settingsBody(); refreshSettingsAsync(); } }
 function refreshSettingsAsync() {
   readVersion().then(v => { const e = $('verTxt'); if (e) e.textContent = v; });
+  persistedState().then(p => { const e = $('protTxt'); if (e) e.textContent = p === null ? 'nicht unterstützt' : p ? 'aktiv' : 'nicht bestätigt – regelmässig sichern'; });
+  const b0 = $('btnExport'); if (b0) { b0.disabled = true; b0.textContent = 'wird vorbereitet …'; }
   prepareBackup().then(() => { const b = $('btnExport'); if (b) { b.disabled = false; b.textContent = 'Backup teilen'; } }).catch(e => { console.error(e); toast('Backup konnte nicht vorbereitet werden'); });
 }
 function abToB64(buf) { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
 function b64ToAb(b64) { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; }
 async function prepareBackup() {
   if (backupFile) return backupFile;
-  const photos = {};
-  for (const k of await Photos.keys()) { const p = await Photos.get(k); if (p) photos[k] = { type: p.type, w: p.w, h: p.h, data: abToB64(p.buf) }; }
+  const rev = dataRev, photos = {};
+  for (const k of await Photos.keys()) { const p = await Photos.read(k); if (p) photos[k] = { type: p.type, w: p.w, h: p.h, data: abToB64(p.buf) }; }
+  if (rev !== dataRev) return prepareBackup();
   const data = {}; DATA_KEYS.forEach(k => { data[k] = S[k]; });
   const json = JSON.stringify({ app: APP_ID, version: BACKUP_VERSION, exported: new Date().toISOString(), data, photos });
   backupFile = new File([json], `campingbuch-backup-${todayStr()}.json`, { type: 'application/json' });
@@ -1069,16 +1264,22 @@ async function importBackup(file) {
   const d = obj.data; let skipped = 0; const next = {};
   for (const k of ['items', 'templates', 'lists', 'trips', 'sites']) {
     const arr = Array.isArray(d[k]) ? d[k] : [];
-    next[k] = arr.filter(o => { const okE = o && o.id; if (!okE) skipped++; return okE; }).map(NORMALIZE[k]);
+    next[k] = arr.filter(o => { const okE = o && typeof o.id === 'string' && /^[\w-]{1,64}$/.test(o.id) && typeof (k === 'trips' ? o.title : o.name) === 'string'; if (!okE) skipped++; return okE; }).map(NORMALIZE[k]);
   }
   const counts = `${next.trips.length} Reisen, ${next.sites.length} Plätze, ${next.lists.length} Listen, ${next.templates.length} Vorlagen, ${next.items.length} Gegenstände`;
   if (!confirm(`Backup vom ${obj.exported ? fmtDate(obj.exported.slice(0, 10)) : '?'} einlesen?\n${counts}${skipped ? `\n${skipped} ungültige Einträge werden übersprungen.` : ''}\n\nAlle aktuellen Daten auf diesem Gerät werden ersetzt.`)) return;
-  const keepFirst = S.settings.firstUse;
-  S.settings = Object.assign(createSettings(), d.settings || {}, { firstUse: keepFirst, lastBackup: obj.exported || S.settings.lastBackup });
-  Object.assign(S, next);
-  await Photos.clear(); photoURLs.forEach(u => URL.revokeObjectURL(u)); photoURLs.clear();
-  for (const [k, p] of Object.entries(obj.photos || {})) { try { await Photos.set(k, { type: p.type || 'image/jpeg', w: p.w, h: p.h, buf: b64ToAb(p.data) }); } catch (e) { skipped++; } }
-  for (const k of DATA_KEYS) await Storage.set(k, S[k]);
+  next.settings = Object.assign(createSettings(), d.settings || {}, { firstUse: S.settings.firstUse, lastBackup: obj.exported || S.settings.lastBackup });
+  if (!Array.isArray(next.settings.categories) || !next.settings.categories.length) next.settings.categories = DEFAULT_CATS.slice();
+  const photos = [];
+  for (const [k, p] of Object.entries(obj.photos || {})) { try { photos.push([k, { type: p.type || 'image/jpeg', w: p.w, h: p.h, buf: b64ToAb(p.data) }]); } catch (e) { skipped++; } }
+  /* Alles in einer Transaktion: schlägt etwas fehl, bleiben die bisherigen Daten vollständig erhalten. */
+  try {
+    await idbTx(['kv', 'photos'], 'readwrite', tx => {
+      const kv = tx.objectStore('kv'), ph = tx.objectStore('photos'); ph.clear();
+      photos.forEach(([k, v]) => ph.put(v, k)); DATA_KEYS.forEach(k => kv.put(next[k], k));
+    });
+  } catch (e) { console.warn('Import', e); toast('Einlesen fehlgeschlagen. Die bisherigen Daten sind unverändert.'); return; }
+  Object.assign(S, next); dataRev++; photoURLs.forEach(u => URL.revokeObjectURL(u)); photoURLs.clear();
   backupFile = null; closeForm(); ui.stack = []; render();
   toast('Backup eingelesen' + (skipped ? ` (${skipped} übersprungen)` : ''));
 }
@@ -1112,20 +1313,32 @@ function catAdd() {
 const HELV_W = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
   1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
   333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
-const WIN_SPECIAL = { '€': 0x80, '‚': 0x82, '„': 0x84, '…': 0x85, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97, '™': 0x99 };
+const WIN_SPECIAL = { '€': 0x80, '‚': 0x82, '„': 0x84, '…': 0x85, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97, '™': 0x99,
+  'Š': 0x8A, 'š': 0x9A, 'Ž': 0x8E, 'ž': 0x9E, 'Œ': 0x8C, 'œ': 0x9C, 'Ÿ': 0x9F, '‹': 0x8B, '›': 0x9B, '‰': 0x89, '†': 0x86, '‡': 0x87 };
+const PDF_ALT = { 'ł': 'l', 'Ł': 'L', 'đ': 'd', 'Đ': 'D', 'ı': 'i', 'ħ': 'h', '★': '*', '✓': '+', '−': '-', '\u202f': ' ', '\u2009': ' ', '\t': ' ' };
+/* Helvetica/WinAnsi kennt nicht alle Zeichen: č → c, Emojis fallen weg. */
+function pdfText(s) {
+  let o = '';
+  for (const ch of String(s == null ? '' : s).normalize('NFC')) {
+    if (ch === '\n' || ch === '?' || (ch.length === 1 && winCode(ch) !== 63)) { o += ch; continue; }
+    if (PDF_ALT[ch]) { o += PDF_ALT[ch]; continue; }
+    if (/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\p{M}\u200d\ufe0f]/u.test(ch)) continue;
+    const base = ch.normalize('NFD')[0]; o += winCode(base) !== 63 ? base : '?';
+  }
+  return o;
+}
 function winCode(ch) {
   const c = ch.charCodeAt(0);
   if (c >= 32 && c < 127) return c;
   if (WIN_SPECIAL[ch]) return WIN_SPECIAL[ch];
   if (c >= 160 && c <= 255) return c;
-  if (ch === '★') return 42;
   if (ch === '×') return 0xD7;
   return 63;
 }
 function charW(ch) {
   const c = winCode(ch);
   if (c >= 32 && c < 127) return HELV_W[c - 32];
-  if (c === 0x96) return 556; if (c === 0x97) return 1000; if (c === 0x95) return 350; if (c === 0x85) return 1000;
+  if (c === 0x8C) return 1000; if (c === 0x9C) return 944; if (c === 0x89) return 1000; if (c === 0x96) return 556; if (c === 0x97) return 1000; if (c === 0x95) return 350; if (c === 0x85) return 1000;
   if (c === 0xAB || c === 0xBB) return 556; if (c === 0xD7) return 584;
   const base = ch.normalize('NFD')[0]; const b = base.charCodeAt(0);
   if (b >= 32 && b < 127) return HELV_W[b - 32];
@@ -1133,7 +1346,7 @@ function charW(ch) {
 }
 function pdfStr(s) {
   let o = '';
-  for (const ch of String(s)) { const c = winCode(ch); const x = String.fromCharCode(c); o += (x === '(' || x === ')' || x === '\\') ? '\\' + x : x; }
+  for (const ch of pdfText(s)) { const c = winCode(ch); const x = String.fromCharCode(c); o += (x === '(' || x === ')' || x === '\\') ? '\\' + x : x; }
   return '(' + o + ')';
 }
 const rgb = hex => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255].map(v => v.toFixed(3)).join(' '); };
@@ -1142,10 +1355,10 @@ class PDFDoc {
   get CW() { return this.W - 2 * this.M; }
   newPage() { this.ops = []; this.pages.push({ ops: this.ops, imgs: new Set() }); this.y = this.H - this.M; }
   ensure(h) { if (this.y - h < this.M + 14) this.newPage(); }
-  textW(s, size, bold) { let w = 0; for (const ch of String(s)) w += charW(ch); return w * size / 1000 * (bold ? 1.07 : 1); }
+  textW(s, size, bold) { let w = 0; for (const ch of pdfText(s)) w += charW(ch); return w * size / 1000 * (bold ? 1.07 : 1); }
   wrap(s, size, bold, maxW) {
     const out = [];
-    String(s == null ? '' : s).split('\n').forEach(par => {
+    pdfText(s).split('\n').forEach(par => {
       const words = par.split(/\s+/).filter(Boolean); let line = '';
       if (!words.length) { out.push(''); return; }
       words.forEach(w => {
@@ -1193,7 +1406,7 @@ class PDFDoc {
   output() {
     const n = this.pages.length, date = fmtDate(todayStr());
     this.pages.forEach((p, i) => {
-      const t = `${this.title} · Campingbuch · ${date}`, r = `Seite ${i + 1} / ${n}`;
+      const cut = this.wrap(this.title, 8, false, this.CW - 200), t = `${cut[0]}${cut.length > 1 ? ' …' : ''} · Campingbuch · ${date}`, r = `Seite ${i + 1} / ${n}`;
       p.ops.push(`BT /F1 8 Tf ${rgb('#5A6150')} rg ${this.M} 22 Td ${pdfStr(t)} Tj ET`);
       p.ops.push(`BT /F1 8 Tf ${rgb('#5A6150')} rg ${(this.W - this.M - this.textW(r, 8)).toFixed(2)} 22 Td ${pdfStr(r)} Tj ET`);
     });
@@ -1226,10 +1439,12 @@ class PDFDoc {
   }
 }
 function pdfTitle(doc, title, sub) {
-  doc.rect(0, doc.H - 92, doc.W, 92, '#3C6E47');
-  doc.put(doc.M, doc.H - 52, title, 22, true, '#FFFFFF');
-  if (sub) doc.put(doc.M, doc.H - 74, sub, 11, false, '#E3EEDD');
-  doc.y = doc.H - 110;
+  const tl = doc.wrap(title, 22, true, doc.CW), sl = sub ? doc.wrap(sub, 11, false, doc.CW) : [];
+  const bh = 40 + tl.length * 26 + sl.length * 15 + 11; let y = doc.H - 26;
+  doc.rect(0, doc.H - bh, doc.W, bh, '#3C6E47');
+  tl.forEach(l => { y -= 26; doc.put(doc.M, y, l, 22, true, '#FFFFFF'); });
+  y -= 7; sl.forEach(l => { y -= 15; doc.put(doc.M, y, l, 11, false, '#E3EEDD'); });
+  doc.y = doc.H - bh - 18;
 }
 async function buildTripPdf(t) {
   const doc = new PDFDoc(t.title);
@@ -1250,7 +1465,7 @@ async function buildTripPdf(t) {
   }
   doc.heading('Kosten');
   COST_CATS.forEach(([k, l]) => doc.kv(l, fmtCHF(num(t.costs[k]))));
-  doc.line(doc.M, doc.y - 3, doc.W - doc.M, doc.y - 3, '#22301E', 0.8);
+  doc.line(doc.M, doc.y - 3, doc.W - doc.M, doc.y - 3, '#22301E', 0.8); doc.space(4);
   doc.kv('Total', fmtCHF(c), true);
   if (n) doc.kv('pro Nacht', fmtCHF(c / n));
   if (t.notes) { doc.heading('Notizen'); doc.text(t.notes, { size: 10.5 }); }
@@ -1314,16 +1529,17 @@ function buildListPng(l) {
   ctx0.font = font(400, 38);
   const wrap = (t, max) => { const words = t.split(/\s+/); const out = []; let line = ''; words.forEach(w => { const test = line ? line + ' ' + w : w; if (ctx0.measureText(test).width > max && line) { out.push(line); line = w; } else line = test; }); if (line) out.push(line); return out; };
   const groups = groupsOf(l.entries).map(g => ({ g, es: l.entries.filter(e => e.group === g).map(e => ({ e, lines: wrap(e.text + (e.qty > 1 ? ' × ' + e.qty : ''), W - 2 * P - 80) })) }));
-  let H = 250; groups.forEach(x => { H += 86; x.es.forEach(y => { H += 22 + y.lines.length * 48; }); }); H += 90;
+  ctx0.font = font(800, 60); const tl = wrap(l.name, W - 2 * P), dy = (tl.length - 1) * 68; ctx0.font = font(400, 38);
+  let H = 250 + dy; groups.forEach(x => { H += 86; x.es.forEach(y => { H += 22 + y.lines.length * 48; }); }); H += 90;
   const scale = Math.min(1, 14000 / H);
   const c = document.createElement('canvas'); c.width = Math.round(W * scale); c.height = Math.round(H * scale);
   const ctx = c.getContext('2d'); ctx.scale(scale, scale);
   ctx.fillStyle = '#F3EEE3'; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#3C6E47'; ctx.fillRect(0, 0, W, 220);
-  ctx.fillStyle = '#fff'; ctx.font = font(800, 60); ctx.fillText(l.name.slice(0, 36), P, 100);
-  ctx.font = font(400, 34); ctx.fillStyle = '#E3EEDD'; ctx.fillText(`${MODES[l.mode]} · ${p.done} von ${p.total} erledigt · ${p.pct} %`, P, 154);
-  ctx.fillStyle = 'rgba(255,255,255,.3)'; ctx.fillRect(P, 182, W - 2 * P, 12); ctx.fillStyle = '#fff'; ctx.fillRect(P, 182, (W - 2 * P) * p.pct / 100, 12);
-  let y = 250;
+  ctx.fillStyle = '#3C6E47'; ctx.fillRect(0, 0, W, 220 + dy);
+  ctx.fillStyle = '#fff'; ctx.font = font(800, 60); tl.forEach((x, i) => ctx.fillText(x, P, 100 + i * 68));
+  ctx.font = font(400, 34); ctx.fillStyle = '#E3EEDD'; ctx.fillText(`${MODES[l.mode]} · ${p.done} von ${p.total} erledigt · ${p.pct} %`, P, 154 + dy);
+  ctx.fillStyle = 'rgba(255,255,255,.3)'; ctx.fillRect(P, 182 + dy, W - 2 * P, 12); ctx.fillStyle = '#fff'; ctx.fillRect(P, 182 + dy, (W - 2 * P) * p.pct / 100, 12);
+  let y = 250 + dy;
   groups.forEach(x => {
     y += 70; ctx.fillStyle = '#5A6150'; ctx.font = font(700, 32); ctx.fillText(x.g.toUpperCase(), P, y); y += 16;
     x.es.forEach(({ e, lines }) => {
@@ -1354,7 +1570,12 @@ const ACTIONS = {
   openSettings: () => openSettings(),
   setF: el => { ui.f[el.dataset.k] = el.dataset.v; render(); },
   dlg: el => { const b = dialogButtons[+el.dataset.i]; $('dialog').hidden = true; if (b && b.fn) b.fn(); },
-  sheetCancel: () => { closeForm(); render(); },
+  sheetCancel: () => sheetCancel(),
+  toastAct: () => { const f = toastFn; $('toast').hidden = true; toastFn = null; if (f) f(); },
+  retryLoad: () => start(),
+  visitYes: el => answerVisit(el.dataset.id, true), visitNo: el => answerVisit(el.dataset.id, false),
+  showCond: el => { Object.assign(ui.f, { itemCond: el.dataset.v, itemMode: '', itemCat: '' }); ui.q.items = ''; setTab('items'); },
+  copyTrip: el => copyTrip(el.dataset.id),
   sheetSave: () => sheetSave(),
   seg: el => { const box = el.parentNode; const h = box.querySelector('input[type=hidden]'); h.value = el.dataset.v; box.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); if (form && form.onSeg) form.onSeg(h.name, el.dataset.v); },
   openTrip: el => go('trip', el.dataset.id), openSite: el => go('site', el.dataset.id),
@@ -1368,10 +1589,13 @@ const ACTIONS = {
   setStar: el => { const h = $('sheetBody').querySelector('[name=rating]'); const v = +el.dataset.v; h.value = (+h.value === v) ? 0 : v; $('starIn').querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', i < +h.value)); },
   pickPhoto: () => $('filePhoto').click(),
   removePhoto: () => { if (!form) return; form.photo = null; const i = $('photoPreview'); i.removeAttribute('src'); i.hidden = true; },
-  toggleEntry: el => { const h = currentEntryHost(); const e = h && h.obj.entries.find(x => x.id === el.dataset.id); if (!e) return; e.checked = !e.checked; persist(h.key); render(); },
-  delEntry: el => { const h = currentEntryHost(); if (!h) return; h.obj.entries = h.obj.entries.filter(x => x.id !== el.dataset.id); persist(h.key); render(); },
+  toggleEntry: el => toggleEntry(el.dataset.id), editEntry: el => editEntry(el.dataset.id), delEntry: el => delEntry(el.dataset.id),
+  moveEntry: el => moveEntry(el.dataset.id, +el.dataset.d), moveGroup: el => moveGroup(el.dataset.g, +el.dataset.d),
+  toggleGroup: el => { const k = gKey(curId(), el.dataset.g); if (!collapsed.delete(k)) collapsed.add(k); renderEntries(); },
+  toggleAllGroups: () => { const h = currentEntryHost(); if (!h) return; const ks = groupsOf(h.obj.entries).map(g => gKey(h.obj.id, g)), all = ks.every(k => collapsed.has(k)); ks.forEach(k => { if (all) collapsed.delete(k); else collapsed.add(k); }); renderEntries(); },
+  toggleHideDone: () => { S.settings.hideDone = !S.settings.hideDone; persist('settings'); renderEntries(); },
   addEntry: () => addEntryFromRow(),
-  toggleEditEntries: () => { ui.editEntries = !ui.editEntries; render(); },
+  toggleEditEntries: () => { ui.editEntries = !ui.editEntries; renderEntries(); },
   resetList: () => { const h = currentEntryHost(); if (!h || !confirm('Alle Haken dieser Liste entfernen?')) return; h.obj.entries.forEach(e => { e.checked = false; }); persist('lists'); render(); },
   saveAsTemplate: () => {
     const h = currentEntryHost(); if (!h) return; const n = (prompt('Name der Vorlage', h.obj.name) || '').trim(); if (!n) return;
@@ -1389,13 +1613,13 @@ const ACTIONS = {
   delTrip: () => {
     if (!confirm('Reise löschen? Verknüpfte Checklisten bleiben erhalten.')) return;
     const id = form.id; S.trips = S.trips.filter(t => t.id !== id); S.lists.forEach(l => { if (l.tripId === id) l.tripId = null; });
-    Photos.del('trip:' + id); dropPhotoURL('trip:' + id); persist('trips', 'lists'); closeForm(); ui.stack = ui.stack.filter(x => x.id !== id); render();
+    Photos.del('trip:' + id).catch(e => console.warn(e)); dropPhotoURL('trip:' + id); persist('trips', 'lists'); closeForm(); ui.stack = ui.stack.filter(x => x.id !== id); render();
   },
   delSite: () => {
     const id = form.id, n = siteVisits(id).length;
     if (!confirm(`Platz löschen?${n ? `\nEr wird aus ${plural(n, 'Reise', 'Reisen')} entfernt.` : ''}`)) return;
-    S.sites = S.sites.filter(s => s.id !== id); S.trips.forEach(t => { t.siteIds = t.siteIds.filter(x => x !== id); });
-    Photos.del('site:' + id); dropPhotoURL('site:' + id); persist('sites', 'trips'); closeForm(); ui.stack = ui.stack.filter(x => x.id !== id); render();
+    S.sites = S.sites.filter(s => s.id !== id); S.trips.forEach(t => { t.siteIds = t.siteIds.filter(x => x !== id); t.sitesAsked = t.sitesAsked.filter(x => x !== id); });
+    Photos.del('site:' + id).catch(e => console.warn(e)); dropPhotoURL('site:' + id); persist('sites', 'trips'); closeForm(); ui.stack = ui.stack.filter(x => x.id !== id); render();
   },
   delList: () => { const id = curId(); if (!confirm('Checkliste löschen?')) return; S.lists = S.lists.filter(l => l.id !== id); persist('lists'); closeForm(); ui.stack.pop(); render(); },
   delTemplate: () => { const id = curId(); if (!confirm('Vorlage löschen?')) return; S.templates = S.templates.filter(t => t.id !== id); persist('templates'); closeForm(); ui.stack.pop(); render(); }
@@ -1406,6 +1630,7 @@ function addEntryFromRow() {
   let group = $('newEntryGroup').value;
   if (group === '__new') { group = (prompt('Name der neuen Gruppe') || '').trim(); if (!group) return; }
   insertEntry(h.obj.entries, Object.assign(createEntry(), { text, group }));
+  collapsed.delete(gKey(h.obj.id, group));
   persist(h.key); render();
   const ni = $('newEntryText'); const g = $('newEntryGroup');
   if (g) { if (![...g.options].some(o => o.value === group)) g.insertAdjacentHTML('afterbegin', `<option>${esc(group)}</option>`); g.value = group; }
@@ -1413,7 +1638,7 @@ function addEntryFromRow() {
 }
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
-  const fn = ACTIONS[el.dataset.act]; if (!fn) return;
+  const fn = ACTIONS[el.dataset.act]; if (!fn || (!dataLoaded && el.dataset.act !== 'retryLoad')) return;
   if (el.tagName === 'A' && el.getAttribute('href') === '#') e.preventDefault();
   fn(el, e);
 });
@@ -1425,7 +1650,7 @@ document.addEventListener('change', e => {
   const k = e.target.dataset && e.target.dataset.change; if (!k) return;
   ui.f[k] = e.target.value; updateResults();
 });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'newEntryText') { e.preventDefault(); addEntryFromRow(); } });
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('div[data-act]')) { e.preventDefault(); e.target.click(); return; } if (e.key === 'Enter' && e.target.id === 'newEntryText') { e.preventDefault(); addEntryFromRow(); } });
 $('filePhoto').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f || !form) return;
   try {
@@ -1480,7 +1705,10 @@ function closeSheet(id) {
 }
 
 /* ===== Start ===== */
-loadAll().then(() => { render(); readVersion(); }).catch(e => { console.error(e); $('main').innerHTML = emptyHTML('Fehler beim Laden', 'Die Daten konnten nicht gelesen werden. App schliessen und neu öffnen.'); });
+function start() {
+  return loadAll().then(() => { render(); readVersion(); persistedState(true); }).catch(e => { console.warn('Laden', e); renderLoadError(); });
+}
+start();
 if ('serviceWorker' in navigator) window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e)); });
 </script>
 </body>
